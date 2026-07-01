@@ -412,7 +412,7 @@ kbd {
   <section class="card">
     <div class="card-header">
       <h2><span class="step-number">2</span> Target note</h2>
-      <span class="card-subtitle">all pitches → this one</span>
+      <span class="card-subtitle">all pitches → this one · velocity forced to 127</span>
     </div>
     <div class="note-selector">
       <div class="note-display">
@@ -437,7 +437,7 @@ kbd {
       <div class="viz-header">
         <div class="viz-legend">
           <div class="legend-item"><div class="legend-dot" style="background: linear-gradient(90deg, hsl(160,75%,45%), hsl(60,80%,55%), hsl(0,80%,55%))"></div><span>Original (by pitch)</span></div>
-          <div class="legend-item"><div class="legend-dot" style="background: var(--accent); box-shadow: 0 0 8px var(--accent-glow);"></div><span>Rhythmified</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background: var(--accent); box-shadow: 0 0 8px var(--accent-glow);"></div><span>Rhythmified (Vel 127)</span></div>
         </div>
         <div id="vizInfo">—</div>
       </div>
@@ -609,10 +609,10 @@ function encodeMidi(parsed) {
 }
 
 /* ============================================================
-   RHYTHMIFY & DEDUPLICATE
-   Flattens all note pitches to targetNote.
-   Removes duplicate notes that start at the exact same tick
-   (e.g., from chords), keeping only the first one.
+   RHYTHMIFY, DEDUPLICATE & FORCE MAX VELOCITY
+   - Flattens all note pitches to targetNote.
+   - Removes duplicate notes that start at the exact same tick.
+   - Forces all Note On velocities to 127 (max).
    ============================================================ */
 function rhythmifyFromParsed(parsed, targetNote) {
   const modified = {
@@ -628,8 +628,8 @@ function rhythmifyFromParsed(parsed, targetNote) {
 
       // 2. Identify duplicates to delete
       const toDelete = new Set();
-      const activeByPitch = {}; // pitch:channel -> array of { isDuplicate }
-      const lastOnTickByChannel = {}; // channel -> last tick a note was turned on
+      const activeByPitch = {}; 
+      const lastOnTickByChannel = {}; 
 
       for (const ev of withTicks) {
         if (ev.type === 'channel' && (ev.status === 0x80 || ev.status === 0x90)) {
@@ -640,7 +640,6 @@ function rhythmifyFromParsed(parsed, targetNote) {
 
           if (isNoteOn) {
             const lastTick = lastOnTickByChannel[ev.channel];
-            // If another note started at the exact same tick on this channel, it's a duplicate
             const isDup = (lastTick === ev.absoluteTick);
 
             if (isDup) {
@@ -652,7 +651,7 @@ function rhythmifyFromParsed(parsed, targetNote) {
             }
           } else if (isNoteOff) {
             if (activeByPitch[pitchKey].length > 0) {
-              const noteOnInfo = activeByPitch[pitchKey].shift(); // FIFO for same pitch
+              const noteOnInfo = activeByPitch[pitchKey].shift();
               if (noteOnInfo.isDuplicate) {
                 toDelete.add(ev);
               }
@@ -661,7 +660,7 @@ function rhythmifyFromParsed(parsed, targetNote) {
         }
       }
 
-      // 3. Filter out deleted events, flatten pitches, and recompute delta times
+      // 3. Filter out deleted events, flatten pitches, force velocity, and recompute delta times
       const result = [];
       let prevTick = 0;
       for (const ev of withTicks) {
@@ -670,9 +669,12 @@ function rhythmifyFromParsed(parsed, targetNote) {
         const newEv = { ...ev };
         delete newEv.absoluteTick;
 
-        // Flatten pitch
+        // Flatten pitch and force max velocity (127) for Note Ons
         if (newEv.type === 'channel' && (newEv.status === 0x80 || newEv.status === 0x90)) {
           newEv.data1 = targetNote;
+          if (newEv.status === 0x90 && newEv.data2 > 0) {
+            newEv.data2 = 127; // Force max velocity
+          }
         }
 
         // Recompute deltaTime
@@ -942,7 +944,6 @@ function processMidi() {
     state.notes = allNotes;
 
     // Extract rhythmified notes for bottom viz by re-parsing the generated MIDI
-    // This guarantees the viz matches the downloaded MIDI exactly (including deduplication)
     const rhythmifiedInfo = getMidiInfo(state.rhythmifiedData);
     const rhythmifiedParsed = rhythmifiedInfo.parsed;
     const rhythmNotes = [];
@@ -1281,16 +1282,16 @@ clearBtn.addEventListener('click', () => {
    ============================================================ */
 function generateDemoMidi() {
   const ppq = 480;
-  // Includes some chords (notes at same time) to test deduplication
+  // Includes some chords (notes at same time) and varied velocities to test features
   const melody = [
-    {p:60, d:0.5}, {p:64, d:0.5}, {p:67, d:0.5}, {p:72, d:0.5}, // Chord 1
-    {p:76, d:0.5}, {p:72, d:0.5}, {p:67, d:0.5}, {p:64, d:0.5}, // Chord 2
-    {p:60, d:1.0}, {p:62, d:0.5}, {p:65, d:0.5},
-    {p:69, d:0.5}, {p:74, d:0.5}, {p:77, d:0.5}, {p:74, d:0.5}, // Chord 3
-    {p:69, d:0.5}, {p:65, d:0.5}, {p:62, d:1.0},
-    {p:64, d:0.25}, {p:67, d:0.25}, {p:71, d:0.25}, {p:74, d:0.25}, // Fast chord
-    {p:79, d:1.0}, {p:74, d:0.5}, {p:67, d:0.5},
-    {p:60, d:0.5}, {p:55, d:0.5}, {p:60, d:2.0}
+    {p:60, d:0.5, v:80}, {p:64, d:0.5, v:90}, {p:67, d:0.5, v:100}, {p:72, d:0.5, v:110}, // Chord 1
+    {p:76, d:0.5, v:127}, {p:72, d:0.5, v:50}, {p:67, d:0.5, v:60}, {p:64, d:0.5, v:70}, // Chord 2
+    {p:60, d:1.0, v:100}, {p:62, d:0.5, v:100}, {p:65, d:0.5, v:100},
+    {p:69, d:0.5, v:40}, {p:74, d:0.5, v:50}, {p:77, d:0.5, v:60}, {p:74, d:0.5, v:70}, // Chord 3
+    {p:69, d:0.5, v:100}, {p:65, d:0.5, v:100}, {p:62, d:1.0, v:100},
+    {p:64, d:0.25, v:127}, {p:67, d:0.25, v:127}, {p:71, d:0.25, v:127}, {p:74, d:0.25, v:127}, // Fast chord
+    {p:79, d:1.0, v:80}, {p:74, d:0.5, v:90}, {p:67, d:0.5, v:100},
+    {p:60, d:0.5, v:110}, {p:55, d:0.5, v:127}, {p:60, d:2.0, v:100}
   ];
   const events = [];
   const usPerQuarter = Math.round(60000000 / 110);
@@ -1299,7 +1300,7 @@ function generateDemoMidi() {
   events.push({ deltaTime: 0, type:'channel', status:0xC0, channel:0, data1:0, data2:null });
   for (const n of melody) {
     const dur = Math.round(n.d * ppq);
-    events.push({ deltaTime: 0, type:'channel', status:0x90, channel:0, data1:n.p, data2:96 });
+    events.push({ deltaTime: 0, type:'channel', status:0x90, channel:0, data1:n.p, data2:n.v });
     events.push({ deltaTime: dur, type:'channel', status:0x80, channel:0, data1:n.p, data2:0 });
   }
   events.push({ deltaTime: 0, type:'meta', metaType:0x2F, data: new Uint8Array(0) });
