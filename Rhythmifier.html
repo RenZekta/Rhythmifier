@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MIDI Rhythmifier — Flatten any melody to a drum bass line</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-deep: #010409;
+  --surface: #161b22;
+  --surface-2: #21262d;
+  --border: #30363d;
+  --border-muted: #21262d;
+  --text: #c9d1d9;
+  --text-muted: #8b949e;
+  --text-bright: #f0f6fc;
+  --accent: #f78166;
+  --accent-hover: #ff9472;
+  --accent-dim: rgba(247, 129, 102, 0.12);
+  --accent-glow: rgba(247, 129, 102, 0.4);
+  --success: #3fb950;
+  --danger: #f85149;
+  --shadow: 0 8px 24px rgba(0,0,0,0.4);
+  --shadow-lg: 0 16px 48px rgba(0,0,0,0.5);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  line-height: 1.5;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(247, 129, 102, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 100% 110%, rgba(63, 185, 80, 0.06), transparent 60%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/></svg>");
+  opacity: 0.035;
+  mix-blend-mode: overlay;
+}
+
+.container { max-width: 1100px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 2; }
+
+header {
+  padding: 28px 0 22px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(13, 17, 23, 0.7);
+  backdrop-filter: blur(12px);
+  position: sticky; top: 0; z-index: 10;
+}
+.header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.logo { display: flex; align-items: center; gap: 16px; }
+.logo-icon {
+  width: 48px; height: 48px; border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent) 0%, #ff9d7a 100%);
+  display: grid; place-items: center;
+  box-shadow: 0 4px 16px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.2);
+  position: relative; flex-shrink: 0;
+}
+.logo-icon::after {
+  content: ''; position: absolute; inset: -3px; border-radius: 14px;
+  background: linear-gradient(135deg, var(--accent), transparent 70%);
+  z-index: -1; filter: blur(10px); opacity: 0.6;
+}
+.logo h1 { font-size: 22px; font-weight: 700; color: var(--text-bright); letter-spacing: -0.5px; line-height: 1.2; }
+.logo p { font-size: 13px; color: var(--text-muted); }
+.header-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.badge {
+  font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  padding: 4px 10px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px; color: var(--text-muted);
+}
+.badge.live { color: var(--success); border-color: rgba(63, 185, 80, 0.4); }
+.badge.live::before {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--success); margin-right: 6px;
+  vertical-align: middle; box-shadow: 0 0 8px var(--success);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+main { padding: 28px 0 40px; display: flex; flex-direction: column; gap: 22px; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 26px; box-shadow: var(--shadow);
+  position: relative; overflow: hidden;
+}
+.card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+}
+.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
+.card h2 { font-size: 16px; font-weight: 600; color: var(--text-bright); display: flex; align-items: center; gap: 12px; letter-spacing: -0.2px; }
+.step-number {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent);
+  display: grid; place-items: center; font-family: 'JetBrains Mono', monospace;
+  font-size: 13px; font-weight: 700; flex-shrink: 0;
+}
+.card-subtitle { font-size: 13px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+.drop-zone {
+  border: 2px dashed var(--border); border-radius: 12px;
+  padding: 44px 24px; text-align: center; cursor: pointer;
+  transition: all 0.2s ease; background: rgba(0,0,0,0.18);
+  position: relative; overflow: hidden; outline: none;
+}
+.drop-zone:hover, .drop-zone:focus-visible { border-color: var(--accent); background: var(--accent-dim); }
+.drop-zone.drag-over {
+  border-color: var(--accent); background: var(--accent-dim);
+  transform: scale(1.005);
+  box-shadow: 0 0 0 4px var(--accent-dim), 0 0 32px var(--accent-glow);
+}
+.drop-zone-icon { width: 52px; height: 52px; margin: 0 auto 14px; color: var(--text-muted); transition: all 0.2s ease; }
+.drop-zone:hover .drop-zone-icon, .drop-zone:focus-visible .drop-zone-icon, .drop-zone.drag-over .drop-zone-icon { color: var(--accent); transform: translateY(-2px); }
+.drop-zone-title { font-size: 16px; font-weight: 600; color: var(--text-bright); margin-bottom: 4px; }
+.drop-zone-hint { font-size: 13px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+.demo-link {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 14px;
+  font-size: 12px; color: var(--accent); background: none; border: none;
+  cursor: pointer; font-family: 'JetBrains Mono', monospace;
+  padding: 4px 8px; border-radius: 6px; transition: background 0.15s ease;
+}
+.demo-link:hover { background: var(--accent-dim); }
+
+.button-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+
+.btn {
+  font-family: inherit; font-size: 14px; font-weight: 500;
+  padding: 10px 16px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  transition: all 0.15s ease; position: relative; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--border); border-color: #484f58; color: var(--text-bright); transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: translateY(0); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 4px 12px var(--accent-glow); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; box-shadow: 0 6px 20px var(--accent-glow); }
+.btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+.shortcut-hint {
+  font-family: 'JetBrains Mono', monospace; font-size: 10px;
+  padding: 2px 6px; background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(255,255,255,0.1); border-radius: 4px;
+  color: var(--text-muted); margin-left: 4px; font-weight: 500; letter-spacing: 0.3px;
+}
+.btn-primary .shortcut-hint { background: rgba(0,0,0,0.2); border-color: rgba(255,255,255,0.15); color: rgba(255,255,255,0.85); }
+
+.file-info {
+  margin-top: 20px; padding: 18px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 10px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 18px;
+  animation: fadeIn 0.3s ease;
+}
+.info-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.info-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600; }
+.info-value { font-size: 14px; color: var(--text-bright); font-family: 'JetBrains Mono', monospace; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info-value.accent { color: var(--accent); }
+
+.note-selector { display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: center; padding: 20px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
+.note-display { display: flex; flex-direction: column; min-width: 180px; }
+.note-number { font-family: 'JetBrains Mono', monospace; font-size: 38px; font-weight: 700; color: var(--accent); line-height: 1; text-shadow: 0 0 24px var(--accent-glow); letter-spacing: -1px; }
+.note-name { font-size: 13px; color: var(--text-muted); margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+.note-name strong { color: var(--text-bright); font-weight: 600; }
+.slider-wrap { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.slider-ticks { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-muted); padding: 0 2px; }
+
+input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+  background: linear-gradient(90deg, hsl(160,75%,45%) 0%, hsl(120,75%,50%) 20%, hsl(60,80%,55%) 50%, hsl(30,80%,55%) 75%, hsl(0,80%,55%) 100%);
+  border-radius: 3px; outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--text-bright); cursor: pointer;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 16px var(--accent-glow);
+  transition: transform 0.15s ease; border: 2px solid var(--accent);
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--text-bright); cursor: pointer; border: 2px solid var(--accent); box-shadow: 0 0 16px var(--accent-glow); }
+
+input[type="number"] {
+  font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 600;
+  width: 84px; padding: 12px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 8px; color: var(--text-bright);
+  outline: none; text-align: center; transition: all 0.15s ease;
+}
+input[type="number"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.drum-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.drum-chip {
+  padding: 7px 12px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 999px; font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  color: var(--text-muted); cursor: pointer; transition: all 0.15s ease;
+  display: flex; align-items: center; gap: 8px; user-select: none;
+}
+.drum-chip:hover { border-color: var(--accent); color: var(--text); transform: translateY(-1px); }
+.drum-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); box-shadow: 0 0 14px var(--accent-glow); }
+.drum-chip-num { font-weight: 700; opacity: 0.85; }
+
+.viz-container { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+.viz-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.6px; flex-wrap: wrap; gap: 12px;
+}
+.viz-legend { display: flex; gap: 18px; flex-wrap: wrap; }
+.legend-item { display: flex; align-items: center; gap: 7px; }
+.legend-dot { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+#canvas { display: block; width: 100%; height: 360px; }
+
+kbd {
+  display: inline-block; padding: 2px 7px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-bottom-width: 2px; border-radius: 5px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+  color: var(--text-bright); line-height: 1;
+}
+
+.shortcuts-bar {
+  display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;
+  padding: 12px 0; font-size: 12px; color: var(--text-muted);
+}
+.shortcut-item { display: flex; align-items: center; gap: 6px; font-family: 'JetBrains Mono', monospace; }
+
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+  backdrop-filter: blur(6px); z-index: 1000;
+  display: grid; place-items: center; padding: 20px;
+  animation: fadeIn 0.2s ease;
+}
+.modal-overlay.hidden { display: none; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 32px; max-width: 520px; width: 100%;
+  box-shadow: var(--shadow-lg); position: relative;
+  animation: modalIn 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes modalIn { from { transform: scale(0.92) translateY(10px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+.modal-icon {
+  width: 56px; height: 56px; border-radius: 14px;
+  background: var(--accent-dim); border: 1px solid var(--accent);
+  display: grid; place-items: center; color: var(--accent); margin-bottom: 20px;
+}
+.modal h3 { font-size: 20px; font-weight: 700; color: var(--text-bright); margin-bottom: 8px; letter-spacing: -0.3px; }
+.modal p { font-size: 14px; color: var(--text-muted); margin-bottom: 16px; line-height: 1.5; }
+.modal textarea {
+  width: 100%; min-height: 100px; font-family: 'JetBrains Mono', monospace;
+  font-size: 11px; padding: 12px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+  resize: vertical; outline: none; word-break: break-all; transition: all 0.15s ease;
+}
+.modal textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.modal-hint { font-size: 12px !important; color: var(--text-muted) !important; margin-top: 12px !important; margin-bottom: 0 !important; }
+.modal-actions { display: flex; gap: 10px; margin-top: 20px; justify-content: flex-end; flex-wrap: wrap; }
+
+.paste-catcher {
+  min-height: 80px; border: 2px dashed var(--border); border-radius: 10px;
+  padding: 16px; display: grid; place-items: center; color: var(--text-muted);
+  font-size: 13px; outline: none; transition: all 0.2s ease; background: var(--bg);
+  font-family: 'JetBrains Mono', monospace; text-align: center;
+}
+.paste-catcher:focus { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+.paste-catcher:empty::before { content: attr(data-placeholder); }
+
+.paste-pulse {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); margin-right: 8px; vertical-align: middle;
+  animation: pastePulse 1.5s ease-in-out infinite;
+}
+@keyframes pastePulse {
+  0%,100% { box-shadow: 0 0 0 0 var(--accent-glow); opacity: 1; }
+  50% { box-shadow: 0 0 0 8px transparent; opacity: 0.4; }
+}
+
+.toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 1100; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-width: calc(100vw - 48px); }
+.toast {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 16px; display: flex; align-items: center; gap: 10px;
+  box-shadow: var(--shadow-lg); min-width: 280px; max-width: 460px;
+  animation: slideIn 0.3s ease; pointer-events: auto; font-size: 13px;
+  transition: all 0.3s ease; line-height: 1.4;
+}
+.toast.success { border-color: var(--success); }
+.toast.success .toast-icon { color: var(--success); }
+.toast.error { border-color: var(--danger); }
+.toast.error .toast-icon { color: var(--danger); }
+.toast.info { border-color: var(--accent); }
+.toast.info .toast-icon { color: var(--accent); }
+.toast-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.toast-message { flex: 1; color: var(--text); }
+
+@keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.hidden { display: none !important; }
+
+.footer-note { text-align: center; font-size: 12px; color: var(--text-muted); padding: 8px; font-family: 'JetBrains Mono', monospace; }
+.footer-note span { color: var(--accent); }
+
+@media (max-width: 768px) {
+  .container { padding: 0 16px; }
+  .card { padding: 20px; }
+  .note-selector { grid-template-columns: 1fr; gap: 18px; }
+  .note-display { min-width: 0; }
+  .logo h1 { font-size: 18px; }
+  .logo p { font-size: 12px; }
+  .logo-icon { width: 40px; height: 40px; }
+  .button-row .btn { flex: 1; justify-content: center; }
+  #canvas { height: 280px; }
+  .drop-zone { padding: 32px 16px; }
+  .shortcut-hint { display: none; }
+  .modal { padding: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container header-inner">
+    <div class="logo">
+      <div class="logo-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+        </svg>
+      </div>
+      <div>
+        <h1>MIDI Rhythmifier</h1>
+        <p>Flatten any melody into a single-pitch drum bass line</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <span class="badge live">live</span>
+      <span class="badge">in-browser</span>
+      <span class="badge">no upload</span>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="card">
+    <div class="card-header">
+      <h2><span class="step-number">1</span> Import MIDI</h2>
+      <span class="card-subtitle">drop · paste · browse</span>
+    </div>
+
+    <div class="drop-zone" id="dropZone" tabindex="0" role="button" aria-label="Drop a MIDI file here, or click to browse">
+      <svg class="drop-zone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      <div class="drop-zone-title">Drop MIDI file here</div>
+      <div class="drop-zone-hint">.mid / .midi — parsed locally, never uploaded</div>
+      <button class="demo-link" id="demoBtn" type="button">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        or try a demo melody
+      </button>
+    </div>
+
+    <div class="button-row">
+      <button class="btn btn-primary" id="pasteBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+        </svg>
+        Paste MIDI from clipboard
+        <kbd class="shortcut-hint" id="pasteHint">Ctrl+V</kbd>
+      </button>
+      <button class="btn" id="selectBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        Select from file
+      </button>
+      <input type="file" id="fileInput" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+    </div>
+
+    <div class="file-info hidden" id="fileInfo">
+      <div class="info-item"><span class="info-label">Source</span><span class="info-value" id="infoName" title="">—</span></div>
+      <div class="info-item"><span class="info-label">Tempo</span><span class="info-value accent" id="infoTempo">—</span></div>
+      <div class="info-item"><span class="info-label">Time Signature</span><span class="info-value" id="infoTimeSig">—</span></div>
+      <div class="info-item"><span class="info-label">Notes</span><span class="info-value" id="infoNotes">—</span></div>
+      <div class="info-item"><span class="info-label">Duration</span><span class="info-value" id="infoDuration">—</span></div>
+      <div class="info-item"><span class="info-label">Tracks</span><span class="info-value" id="infoTracks">—</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2><span class="step-number">2</span> Target note</h2>
+      <span class="card-subtitle">all pitches → this one</span>
+    </div>
+    <div class="note-selector">
+      <div class="note-display">
+        <div class="note-number" id="noteNumber">36</div>
+        <div class="note-name"><strong id="noteName">C2</strong> <span id="noteDesc">· Bass Drum 1</span></div>
+      </div>
+      <div class="slider-wrap">
+        <input type="range" id="noteSlider" min="0" max="127" value="36" aria-label="Target MIDI note number">
+        <div class="slider-ticks"><span>0</span><span>32</span><span>64</span><span>96</span><span>127</span></div>
+      </div>
+      <input type="number" id="noteInput" min="0" max="127" value="36" aria-label="MIDI note number">
+    </div>
+    <div class="drum-chips" id="drumChips"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2><span class="step-number">3</span> Result</h2>
+      <span class="card-subtitle" id="resultStatus">Import a MIDI file to begin</span>
+    </div>
+    <div class="viz-container">
+      <div class="viz-header">
+        <div class="viz-legend">
+          <div class="legend-item"><div class="legend-dot" style="background: linear-gradient(90deg, hsl(160,75%,45%), hsl(60,80%,55%), hsl(0,80%,55%))"></div><span>Original (by pitch)</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background: var(--accent); box-shadow: 0 0 8px var(--accent-glow);"></div><span>Rhythmified</span></div>
+        </div>
+        <div id="vizInfo">—</div>
+      </div>
+      <canvas id="canvas"></canvas>
+    </div>
+    <div class="button-row">
+      <button class="btn btn-primary" id="copyBtn" disabled type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+        Copy rhythmified MIDI to clipboard
+        <kbd class="shortcut-hint" id="copyHint">Ctrl+C</kbd>
+      </button>
+      <button class="btn" id="downloadBtn" disabled type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        Download .mid
+        <kbd class="shortcut-hint" id="dlHint">Ctrl+S</kbd>
+      </button>
+      <button class="btn" id="clearBtn" disabled type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+        </svg>
+        Clear
+      </button>
+    </div>
+  </section>
+
+  <div class="shortcuts-bar">
+    <span class="shortcut-item"><kbd id="sk1">Ctrl+V</kbd> Paste MIDI</span>
+    <span class="shortcut-item"><kbd id="sk2">Ctrl+C</kbd> Copy result</span>
+    <span class="shortcut-item"><kbd id="sk3">Ctrl+S</kbd> Download</span>
+  </div>
+
+  <p class="footer-note">Rhythmifier preserves <span>tempo</span>, <span>time signature</span> &amp; all timing — only the pitches change.</p>
+</main>
+
+<div class="modal-overlay hidden" id="pasteModal">
+  <div class="modal">
+    <div class="modal-icon">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+        <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+      </svg>
+    </div>
+    <h3><span class="paste-pulse"></span>Press <kbd id="pasteModalKey">Ctrl+V</kbd> to paste</h3>
+    <p>The clipboard read API is restricted in this environment. Use the keyboard shortcut to paste MIDI directly from your clipboard — works with files copied from DAWs, Guitar Pro, or base64 text.</p>
+    <div class="paste-catcher" id="pasteCatcher" tabindex="0" contenteditable="true" data-placeholder="Click here, then press Ctrl+V…"></div>
+    <p class="modal-hint">The pasted MIDI will be loaded automatically.</p>
+    <div class="modal-actions">
+      <button class="btn" id="closePasteModal" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="copyModal">
+  <div class="modal">
+    <div class="modal-icon">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </svg>
+    </div>
+    <h3>Copy rhythmified MIDI</h3>
+    <p>The clipboard write API is restricted here. The MIDI is encoded as base64 below — select all and press <kbd id="copyModalKey">Ctrl+C</kbd>:</p>
+    <textarea id="copyTextarea" readonly spellcheck="false"></textarea>
+    <p class="modal-hint">For DAWs or Guitar Pro, use <strong>Download .mid</strong> instead — most DAWs don't accept pasted base64 text.</p>
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="downloadFromModal" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download .mid
+      </button>
+      <button class="btn" id="closeCopyModal" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+/* ============================================================
+   MIDI PARSER
+   ============================================================ */
+function parseMidi(data) {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let pos = 0;
+  const readU8 = () => data[pos++];
+  const readU16 = () => { const v = view.getUint16(pos); pos += 2; return v; };
+  const readU32 = () => { const v = view.getUint32(pos); pos += 4; return v; };
+  const readVLQ = () => { let value = 0, byte; do { byte = data[pos++]; value = (value << 7) | (byte & 0x7F); } while (byte & 0x80); return value; };
+  const readId = () => String.fromCharCode(data[pos], data[pos+1], data[pos+2], data[pos+3]);
+
+  if (readId() !== 'MThd') throw new Error('Missing MThd header — not a MIDI file');
+  pos += 4;
+  const headerLen = readU32();
+  const format = readU16();
+  const ntracks = readU16();
+  const division = readU16();
+  pos = 8 + headerLen;
+
+  const tracks = [];
+  for (let t = 0; t < ntracks; t++) {
+    const id = readId();
+    if (id !== 'MTrk') { pos += 4; const len = readU32(); pos += len; continue; }
+    pos += 4;
+    const trackLen = readU32();
+    const trackEnd = pos + trackLen;
+    const events = [];
+    let runningStatus = null;
+    while (pos < trackEnd) {
+      const deltaTime = readVLQ();
+      let statusByte = data[pos];
+      if (statusByte < 0x80) { if (runningStatus === null) { pos++; continue; } statusByte = runningStatus; }
+      else { pos++; if (statusByte < 0xF0) runningStatus = statusByte; else runningStatus = null; }
+      let event;
+      if (statusByte === 0xFF) {
+        const metaType = data[pos++]; const len = readVLQ(); const evData = data.slice(pos, pos + len); pos += len;
+        event = { deltaTime, type: 'meta', metaType, data: evData };
+      } else if (statusByte === 0xF0 || statusByte === 0xF7) {
+        const len = readVLQ(); const evData = data.slice(pos, pos + len); pos += len;
+        event = { deltaTime, type: 'sysex', sysexType: statusByte, data: evData };
+      } else {
+        const high = statusByte & 0xF0; const channel = statusByte & 0x0F;
+        const data1 = data[pos++]; let data2 = null;
+        if (high !== 0xC0 && high !== 0xD0) data2 = data[pos++];
+        event = { deltaTime, type: 'channel', status: high, channel, data1, data2 };
+      }
+      events.push(event);
+    }
+    pos = trackEnd;
+    tracks.push(events);
+  }
+  return { format, division, tracks };
+}
+
+/* ============================================================
+   MIDI ENCODER
+   ============================================================ */
+function encodeVLQ(value) {
+  if (value < 0) value = 0;
+  if (value === 0) return [0];
+  const bytes = [value & 0x7F]; value >>= 7;
+  while (value > 0) { bytes.unshift((value & 0x7F) | 0x80); value >>= 7; }
+  return bytes;
+}
+
+function encodeMidi(parsed) {
+  const bytes = [];
+  const pushStr = s => { for (let i=0;i<s.length;i++) bytes.push(s.charCodeAt(i)); };
+  const pushU16 = v => bytes.push((v>>8)&0xFF, v&0xFF);
+  const pushU32 = v => bytes.push((v>>24)&0xFF, (v>>16)&0xFF, (v>>8)&0xFF, v&0xFF);
+  pushStr('MThd'); pushU32(6);
+  pushU16(parsed.format); pushU16(parsed.tracks.length); pushU16(parsed.division);
+  for (const events of parsed.tracks) {
+    const tb = [];
+    for (const ev of events) {
+      for (const b of encodeVLQ(ev.deltaTime)) tb.push(b);
+      if (ev.type === 'meta') { tb.push(0xFF, ev.metaType); for (const b of encodeVLQ(ev.data.length)) tb.push(b); for (let i=0;i<ev.data.length;i++) tb.push(ev.data[i]); }
+      else if (ev.type === 'sysex') { tb.push(ev.sysexType); for (const b of encodeVLQ(ev.data.length)) tb.push(b); for (let i=0;i<ev.data.length;i++) tb.push(ev.data[i]); }
+      else { tb.push(ev.status | ev.channel); tb.push(ev.data1); if (ev.data2 !== null) tb.push(ev.data2); }
+    }
+    pushStr('MTrk'); pushU32(tb.length);
+    for (const b of tb) bytes.push(b);
+  }
+  return new Uint8Array(bytes);
+}
+
+/* ============================================================
+   RHYTHMIFY & DEDUPLICATE
+   Flattens all note pitches to targetNote.
+   Removes duplicate notes that start at the exact same tick
+   (e.g., from chords), keeping only the first one.
+   ============================================================ */
+function rhythmifyFromParsed(parsed, targetNote) {
+  const modified = {
+    format: parsed.format,
+    division: parsed.division,
+    tracks: parsed.tracks.map(events => {
+      // 1. Compute absolute ticks
+      let tick = 0;
+      const withTicks = events.map(ev => {
+        tick += ev.deltaTime;
+        return { ...ev, absoluteTick: tick };
+      });
+
+      // 2. Identify duplicates to delete
+      const toDelete = new Set();
+      const activeByPitch = {}; // pitch:channel -> array of { isDuplicate }
+      const lastOnTickByChannel = {}; // channel -> last tick a note was turned on
+
+      for (const ev of withTicks) {
+        if (ev.type === 'channel' && (ev.status === 0x80 || ev.status === 0x90)) {
+          const isNoteOn = ev.status === 0x90 && ev.data2 > 0;
+          const isNoteOff = ev.status === 0x80 || (ev.status === 0x90 && ev.data2 === 0);
+          const pitchKey = ev.data1 + ':' + ev.channel;
+          if (!activeByPitch[pitchKey]) activeByPitch[pitchKey] = [];
+
+          if (isNoteOn) {
+            const lastTick = lastOnTickByChannel[ev.channel];
+            // If another note started at the exact same tick on this channel, it's a duplicate
+            const isDup = (lastTick === ev.absoluteTick);
+
+            if (isDup) {
+              toDelete.add(ev);
+              activeByPitch[pitchKey].push({ isDuplicate: true });
+            } else {
+              lastOnTickByChannel[ev.channel] = ev.absoluteTick;
+              activeByPitch[pitchKey].push({ isDuplicate: false });
+            }
+          } else if (isNoteOff) {
+            if (activeByPitch[pitchKey].length > 0) {
+              const noteOnInfo = activeByPitch[pitchKey].shift(); // FIFO for same pitch
+              if (noteOnInfo.isDuplicate) {
+                toDelete.add(ev);
+              }
+            }
+          }
+        }
+      }
+
+      // 3. Filter out deleted events, flatten pitches, and recompute delta times
+      const result = [];
+      let prevTick = 0;
+      for (const ev of withTicks) {
+        if (toDelete.has(ev)) continue;
+
+        const newEv = { ...ev };
+        delete newEv.absoluteTick;
+
+        // Flatten pitch
+        if (newEv.type === 'channel' && (newEv.status === 0x80 || newEv.status === 0x90)) {
+          newEv.data1 = targetNote;
+        }
+
+        // Recompute deltaTime
+        newEv.deltaTime = ev.absoluteTick - prevTick;
+        prevTick = ev.absoluteTick;
+
+        result.push(newEv);
+      }
+
+      return result;
+    })
+  };
+  return encodeMidi(modified);
+}
+
+/* ============================================================
+   INFO EXTRACTOR
+   ============================================================ */
+function getMidiInfo(data) {
+  const parsed = parseMidi(data);
+  let tempo = 120; let timeSig = [4, 4]; let noteCount = 0;
+  const ppq = (parsed.division & 0x8000) ? 480 : parsed.division;
+  const tempoMap = [{ ticks: 0, usPerQuarter: 500000 }];
+  let maxTicks = 0;
+  for (const events of parsed.tracks) {
+    let ticks = 0;
+    for (const ev of events) {
+      ticks += ev.deltaTime;
+      if (ev.type === 'meta') {
+        if (ev.metaType === 0x51 && ev.data.length >= 3) { const us = (ev.data[0]<<16) | (ev.data[1]<<8) | ev.data[2]; tempoMap.push({ ticks, usPerQuarter: us }); tempo = Math.round(60000000 / us); }
+        else if (ev.metaType === 0x58 && ev.data.length >= 2) { timeSig = [ev.data[0], 1 << ev.data[1]]; }
+      } else if (ev.type === 'channel' && ev.status === 0x90 && ev.data2 > 0) { noteCount++; }
+      if (ticks > maxTicks) maxTicks = ticks;
+    }
+  }
+  tempoMap.sort((a,b) => a.ticks - b.ticks);
+  function ticksToSeconds(target) {
+    let secs = 0, curTicks = 0, curTempo = tempoMap[0].usPerQuarter;
+    for (let i = 0; i < tempoMap.length; i++) {
+      if (tempoMap[i].ticks > target) break;
+      if (i > 0) secs += ((tempoMap[i].ticks - curTicks) * curTempo) / (ppq * 1000000);
+      curTicks = tempoMap[i].ticks; curTempo = tempoMap[i].usPerQuarter;
+    }
+    secs += ((target - curTicks) * curTempo) / (ppq * 1000000);
+    return secs;
+  }
+  return { tempo, timeSig, noteCount, durationSec: ticksToSeconds(maxTicks), tracks: parsed.tracks.length, ppq, parsed, tempoMap, ticksToSeconds };
+}
+
+/* ============================================================
+   NOTE NAMES & DRUM MAP
+   ============================================================ */
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const DRUM_NAMES = {35:'Acoustic Bass Drum',36:'Bass Drum 1',37:'Side Stick',38:'Acoustic Snare',39:'Hand Clap',40:'Electric Snare',41:'Low Floor Tom',42:'Closed Hi-Hat',43:'High Floor Tom',44:'Pedal Hi-Hat',45:'Low Tom',46:'Open Hi-Hat',47:'Low-Mid Tom',48:'Hi-Mid Tom',49:'Crash Cymbal 1',50:'High Tom',51:'Ride Cymbal 1',52:'Chinese Cymbal',53:'Ride Bell',54:'Tambourine',55:'Splash Cymbal',56:'Cowbell',57:'Crash Cymbal 2',58:'Vibraslap',59:'Ride Cymbal 2',60:'Hi Bongo',61:'Low Bongo',62:'Mute Hi Conga',63:'Open Hi Conga',64:'Low Conga',65:'Hi Timbale',66:'Low Timbale',67:'Hi Agogo',68:'Low Agogo',69:'Cabasa',70:'Maracas',71:'Short Whistle',72:'Long Whistle',73:'Short Guiro',74:'Long Guiro',75:'Claves',76:'Hi Wood Block',77:'Low Wood Block',78:'Mute Cuica',79:'Open Cuica',80:'Mute Triangle',81:'Open Triangle'};
+const noteName = m => NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
+const drumName = m => DRUM_NAMES[m] || null;
+
+/* ============================================================
+   STATE
+   ============================================================ */
+const state = { originalData: null, originalInfo: null, rhythmifiedData: null, targetNote: 36, notes: [], rhythmifiedNotes: [], animProgress: 1 };
+
+/* ============================================================
+   PLATFORM DETECTION
+   ============================================================ */
+const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+const modKey = isMac ? '⌘' : 'Ctrl';
+const modKeyDisplay = isMac ? '⌘' : 'Ctrl+';
+
+function updateShortcutLabels() {
+  $('pasteHint').textContent = modKeyDisplay + 'V';
+  $('copyHint').textContent = modKeyDisplay + 'C';
+  $('dlHint').textContent = modKeyDisplay + 'S';
+  $('pasteModalKey').textContent = modKey + '+V';
+  $('copyModalKey').textContent = modKey + '+C';
+  $('sk1').textContent = modKey + '+V';
+  $('sk2').textContent = modKey + '+C';
+  $('sk3').textContent = modKey + '+S';
+}
+
+/* ============================================================
+   DOM
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const dropZone = $('dropZone'), fileInput = $('fileInput'), pasteBtn = $('pasteBtn'), selectBtn = $('selectBtn');
+const copyBtn = $('copyBtn'), downloadBtn = $('downloadBtn'), clearBtn = $('clearBtn'), demoBtn = $('demoBtn');
+const fileInfo = $('fileInfo'), noteSlider = $('noteSlider'), noteInput = $('noteInput');
+const noteNumberEl = $('noteNumber'), noteNameEl = $('noteName'), noteDescEl = $('noteDesc'), drumChips = $('drumChips');
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const toastContainer = $('toastContainer'), resultStatus = $('resultStatus'), vizInfo = $('vizInfo');
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+function toast(message, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = {
+    success: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    error: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+    info: '<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+  };
+  el.innerHTML = `${icons[type] || icons.info}<div class="toast-message"></div>`;
+  el.querySelector('.toast-message').textContent = message;
+  toastContainer.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(20px)'; setTimeout(() => el.remove(), 300); }, 4000);
+}
+
+/* ============================================================
+   NOTE SELECTION
+   ============================================================ */
+function updateNoteDisplay() {
+  const n = state.targetNote;
+  noteNumberEl.textContent = n;
+  noteNameEl.textContent = noteName(n);
+  const dn = drumName(n);
+  noteDescEl.textContent = dn ? `· ${dn}` : (n >= 35 && n <= 81 ? '· Drum' : '· Pitch');
+  noteSlider.value = n; noteInput.value = n;
+  drumChips.querySelectorAll('.drum-chip').forEach(c => c.classList.toggle('active', parseInt(c.dataset.note) === n));
+}
+function buildDrumChips() {
+  const quick = [35,36,37,38,40,41,42,46,49,51,55,57,60,64,70,75];
+  drumChips.innerHTML = '';
+  quick.forEach(n => {
+    const chip = document.createElement('button');
+    chip.className = 'drum-chip'; chip.type = 'button'; chip.dataset.note = n;
+    chip.innerHTML = `<span class="drum-chip-num">${n}</span>${drumName(n) || noteName(n)}`;
+    chip.addEventListener('click', () => setTargetNote(n));
+    drumChips.appendChild(chip);
+  });
+}
+function setTargetNote(n) {
+  n = Math.max(0, Math.min(127, parseInt(n) || 0));
+  state.targetNote = n;
+  updateNoteDisplay();
+  if (state.originalData) {
+    processMidi(); // Re-process to regenerate rhythmified data and viz notes with new target
+  }
+}
+noteSlider.addEventListener('input', e => setTargetNote(parseInt(e.target.value)));
+noteInput.addEventListener('input', e => { const v = parseInt(e.target.value); if (!isNaN(v) && v >= 0 && v <= 127) setTargetNote(v); });
+noteInput.addEventListener('blur', () => updateNoteDisplay());
+
+/* ============================================================
+   FILE / CLIPBOARD UTILITIES
+   ============================================================ */
+function isMidi(bytes) {
+  return bytes.length >= 4 && bytes[0] === 0x4D && bytes[1] === 0x54 && bytes[2] === 0x68 && bytes[3] === 0x64;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function decodeMidiText(text) {
+  if (!text) return null;
+  const cleaned = text.replace(/\s/g, '');
+  if (cleaned.length >= 8) {
+    try {
+      const binary = atob(cleaned);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      if (isMidi(bytes)) return bytes;
+    } catch (e) {}
+  }
+  try {
+    const hex = text.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
+    if (hex.length >= 8 && hex.length % 2 === 0) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+      if (isMidi(bytes)) return bytes;
+    }
+  } catch (e) {}
+  return null;
+}
+
+/* ============================================================
+   MODAL MANAGEMENT
+   ============================================================ */
+function showModal(id) { $(id).classList.remove('hidden'); }
+function closeModal(id) { $(id).classList.add('hidden'); }
+
+ $('closePasteModal').addEventListener('click', () => closeModal('pasteModal'));
+ $('closeCopyModal').addEventListener('click', () => closeModal('copyModal'));
+ $('downloadFromModal').addEventListener('click', () => { closeModal('copyModal'); downloadBtn.click(); });
+
+ $('pasteModal').addEventListener('click', e => { if (e.target === $('pasteModal')) closeModal('pasteModal'); });
+ $('copyModal').addEventListener('click', e => { if (e.target === $('copyModal')) closeModal('copyModal'); });
+
+/* ============================================================
+   LOAD MIDI DATA
+   ============================================================ */
+function handleFile(file) {
+  if (!file) return;
+  if (!/\.(mid|midi)$/i.test(file.name) && !file.type.includes('midi')) {
+    toast('Please choose a .mid or .midi file', 'error'); return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => loadMidiData(new Uint8Array(e.target.result), file.name);
+  reader.onerror = () => toast('Failed to read file', 'error');
+  reader.readAsArrayBuffer(file);
+}
+
+function loadMidiData(bytes, sourceName) {
+  try {
+    if (!isMidi(bytes)) throw new Error('Not a valid MIDI file (missing MThd signature)');
+    state.originalData = bytes;
+    state.originalInfo = getMidiInfo(bytes);
+    $('infoName').textContent = sourceName.length > 28 ? sourceName.slice(0, 25) + '…' : sourceName;
+    $('infoName').title = sourceName;
+    $('infoTempo').textContent = state.originalInfo.tempo + ' BPM';
+    $('infoTimeSig').textContent = state.originalInfo.timeSig[0] + '/' + state.originalInfo.timeSig[1];
+    $('infoNotes').textContent = state.originalInfo.noteCount;
+    $('infoDuration').textContent = formatTime(state.originalInfo.durationSec);
+    $('infoTracks').textContent = state.originalInfo.tracks;
+    fileInfo.classList.remove('hidden');
+    processMidi();
+    toast(`Loaded ${state.originalInfo.noteCount} notes · ${state.originalInfo.tempo} BPM · ${state.originalInfo.timeSig[0]}/${state.originalInfo.timeSig[1]}`, 'success');
+  } catch (e) {
+    console.error(e);
+    toast('Could not parse MIDI: ' + e.message, 'error');
+  }
+}
+
+function formatTime(sec) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${s.toString().padStart(2,'0')}`; }
+
+/* ============================================================
+   PROCESS MIDI
+   Re-parses the generated rhythmified MIDI to ensure the
+   visualization perfectly matches the downloaded/pasted output.
+   ============================================================ */
+function processMidi() {
+  if (!state.originalData) return;
+  try {
+    const info = state.originalInfo;
+    state.rhythmifiedData = rhythmifyFromParsed(info.parsed, state.targetNote);
+
+    // Extract original notes for top viz
+    const allNotes = [];
+    for (const events of info.parsed.tracks) {
+      let ticks = 0;
+      const pending = new Map();
+      for (const ev of events) {
+        ticks += ev.deltaTime;
+        if (ev.type === 'channel') {
+          if (ev.status === 0x90 && ev.data2 > 0) {
+            pending.set(ev.data1 + ':' + ev.channel, { start: ticks, velocity: ev.data2 });
+          } else if (ev.status === 0x80 || (ev.status === 0x90 && ev.data2 === 0)) {
+            const key = ev.data1 + ':' + ev.channel;
+            const p = pending.get(key);
+            if (p) {
+              const startSec = info.ticksToSeconds(p.start);
+              const endSec = info.ticksToSeconds(ticks);
+              const dur = Math.max(0.04, endSec - startSec);
+              allNotes.push({ pitch: ev.data1, start: startSec, duration: dur, velocity: p.velocity });
+              pending.delete(key);
+            }
+          }
+        }
+      }
+    }
+    state.notes = allNotes;
+
+    // Extract rhythmified notes for bottom viz by re-parsing the generated MIDI
+    // This guarantees the viz matches the downloaded MIDI exactly (including deduplication)
+    const rhythmifiedInfo = getMidiInfo(state.rhythmifiedData);
+    const rhythmifiedParsed = rhythmifiedInfo.parsed;
+    const rhythmNotes = [];
+    for (const events of rhythmifiedParsed.tracks) {
+      let ticks = 0;
+      const pending = new Map();
+      for (const ev of events) {
+        ticks += ev.deltaTime;
+        if (ev.type === 'channel') {
+          if (ev.status === 0x90 && ev.data2 > 0) {
+            pending.set(ev.data1 + ':' + ev.channel, { start: ticks, velocity: ev.data2 });
+          } else if (ev.status === 0x80 || (ev.status === 0x90 && ev.data2 === 0)) {
+            const key = ev.data1 + ':' + ev.channel;
+            const p = pending.get(key);
+            if (p) {
+              const startSec = rhythmifiedInfo.ticksToSeconds(p.start);
+              const endSec = rhythmifiedInfo.ticksToSeconds(ticks);
+              const dur = Math.max(0.04, endSec - startSec);
+              rhythmNotes.push({ pitch: ev.data1, start: startSec, duration: dur, velocity: p.velocity });
+              pending.delete(key);
+            }
+          }
+        }
+      }
+    }
+    state.rhythmifiedNotes = rhythmNotes;
+
+    copyBtn.disabled = false; downloadBtn.disabled = false; clearBtn.disabled = false;
+    resultStatus.textContent = `${rhythmNotes.length} unique notes flattened to ${noteName(state.targetNote)}${drumName(state.targetNote) ? ' ('+drumName(state.targetNote)+')' : ''}`;
+    vizInfo.textContent = `Duration ${formatTime(info.durationSec)}`;
+    state.animProgress = 0; animateViz();
+  } catch (e) {
+    console.error(e);
+    toast('Processing failed: ' + e.message, 'error');
+  }
+}
+
+function animateViz() {
+  const start = performance.now(); const duration = 900;
+  function step(now) { state.animProgress = Math.min(1, (now - start) / duration); drawViz(); if (state.animProgress < 1) requestAnimationFrame(step); }
+  requestAnimationFrame(step);
+}
+
+/* ============================================================
+   VISUALIZATION
+   ============================================================ */
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawViz();
+}
+
+function pitchColor(pitch) {
+  const t = Math.min(1, Math.max(0, pitch / 127));
+  const hue = 160 - t * 160; const sat = 70 + t * 15; const light = 50 + Math.sin(t * Math.PI) * 8;
+  return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+function drawViz() {
+  const rect = canvas.getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!state.originalData) {
+    ctx.fillStyle = '#8b949e'; ctx.font = '13px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Import a MIDI file to see the visualization', W / 2, H / 2); return;
+  }
+  const pad = { top: 18, right: 18, bottom: 26, left: 50 };
+  const innerW = W - pad.left - pad.right, innerH = H - pad.top - pad.bottom;
+  const topH = innerH * 0.58, botH = innerH * 0.42;
+  const topY = pad.top, botY = pad.top + topH + 10;
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(pad.left, topY, innerW, topH);
+  ctx.fillStyle = 'rgba(247,129,102,0.04)'; ctx.fillRect(pad.left, botY, innerW, botH);
+  const duration = state.originalInfo.durationSec || 1;
+  const hasNotes = state.notes.length > 0;
+  const maxPitch = hasNotes ? Math.max(...state.notes.map(n => n.pitch)) : 80;
+  const minPitch = hasNotes ? Math.min(...state.notes.map(n => n.pitch)) : 40;
+  const pMin = Math.max(0, minPitch - 4), pMax = Math.min(127, maxPitch + 4);
+  const pRange = Math.max(12, pMax - pMin);
+  const beatsPerBar = state.originalInfo.timeSig[0] || 4;
+  const beatSec = 60 / (state.originalInfo.tempo || 120);
+  const barSec = beatSec * beatsPerBar;
+  const numBars = Math.max(1, Math.ceil(duration / barSec));
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1;
+  for (let b = 0; b <= numBars; b++) { const x = pad.left + (b * barSec / duration) * innerW; ctx.beginPath(); ctx.moveTo(Math.floor(x)+0.5, topY); ctx.lineTo(Math.floor(x)+0.5, botY + botH); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+  for (let b = 0; b <= numBars * beatsPerBar; b++) { if (b % beatsPerBar === 0) continue; const x = pad.left + (b * beatSec / duration) * innerW; ctx.beginPath(); ctx.moveTo(Math.floor(x)+0.5, topY); ctx.lineTo(Math.floor(x)+0.5, botY + botH); ctx.stroke(); }
+  const tY = p => topY + topH - ((p - pMin) / pRange) * topH;
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)'; ctx.font = '9px "JetBrains Mono", monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  const pitchStep = Math.max(12, Math.ceil(pRange / 5));
+  for (let p = Math.ceil(pMin / pitchStep) * pitchStep; p <= pMax; p += pitchStep) { const y = tY(p); ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + innerW, y); ctx.stroke(); ctx.fillStyle = '#6e7681'; ctx.fillText(noteName(p), pad.left - 8, y); }
+  state.notes.forEach(note => {
+    const x = pad.left + (note.start / duration) * innerW;
+    const w = Math.max(2.5, (note.duration / duration) * innerW);
+    const y = tY(note.pitch); const h = Math.max(4, Math.min(12, topH / pRange - 1));
+    const animOffset = (note.start / duration) * 0.55;
+    if (state.animProgress < animOffset) return;
+    const alpha = Math.min(1, (state.animProgress - animOffset) * 5);
+    ctx.globalAlpha = alpha;
+    const color = pitchColor(note.pitch);
+    ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 6;
+    ctx.fillRect(x, y - h/2, w, h); ctx.shadowBlur = 0;
+  });
+  ctx.globalAlpha = 1;
+  const ry = botY + botH / 2; const rh = Math.min(22, botH * 0.55);
+  ctx.strokeStyle = 'rgba(247,129,102,0.18)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad.left, ry); ctx.lineTo(pad.left + innerW, ry); ctx.stroke();
+  ctx.fillStyle = '#f78166'; ctx.font = '600 10px "JetBrains Mono", monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillText(noteName(state.targetNote), pad.left - 8, ry);
+  state.rhythmifiedNotes.forEach(note => {
+    const x = pad.left + (note.start / duration) * innerW;
+    const w = Math.max(2.5, (note.duration / duration) * innerW);
+    const animOffset = (note.start / duration) * 0.55;
+    if (state.animProgress < animOffset) return;
+    const alpha = Math.min(1, (state.animProgress - animOffset) * 5);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#f78166'; ctx.shadowColor = '#f78166'; ctx.shadowBlur = 10;
+    ctx.fillRect(x, ry - rh/2, w, rh); ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(x, ry - rh/2, Math.min(2, w), rh);
+  });
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#8b949e'; ctx.font = '600 10px "JetBrains Mono", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('ORIGINAL', pad.left + 4, topY + 4);
+  ctx.fillText('RHYTHMIFIED', pad.left + 4, botY + 4);
+  ctx.fillStyle = '#6e7681'; ctx.font = '9px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) { const t = (duration * i) / steps; const x = pad.left + (i / steps) * innerW; ctx.fillText(formatTime(t), x, botY + botH + 6); }
+}
+
+/* ============================================================
+   DRAG & DROP
+   ============================================================ */
+dropZone.addEventListener('click', e => { if (e.target.closest('.demo-link')) return; fileInput.click(); });
+dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+['dragenter','dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('drag-over'); }));
+['dragleave','dragend'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); if (e.target === dropZone) dropZone.classList.remove('drag-over'); }));
+dropZone.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('drag-over'); const file = e.dataTransfer.files[0]; if (file) handleFile(file); });
+['dragover','drop'].forEach(ev => window.addEventListener(ev, e => e.preventDefault()));
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); e.target.value = ''; });
+selectBtn.addEventListener('click', () => fileInput.click());
+
+/* ============================================================
+   COPY
+   ============================================================ */
+async function doCopy() {
+  if (!state.rhythmifiedData) return;
+  const base64 = bytesToBase64(state.rhythmifiedData);
+  const midiBytes = state.rhythmifiedData;
+
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
+    try {
+      const midiBlob = new Blob([midiBytes], { type: 'audio/midi' });
+      const textBlob = new Blob([base64], { type: 'text/plain' });
+      const item = new ClipboardItem({ 'audio/midi': midiBlob, 'text/plain': textBlob });
+      await navigator.clipboard.write([item]);
+      toast(`Copied MIDI (${midiBytes.length} bytes) — paste into any DAW or Guitar Pro`, 'success');
+      return;
+    } catch (e) { console.log('Strategy 1 (ClipboardItem blob) failed:', e.message); }
+  }
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = base64;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) { toast('Copied as base64 text. For DAWs, use Download .mid instead.', 'info'); return; }
+  } catch (e) { console.log('Strategy 2 (execCommand) failed:', e.message); }
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(base64);
+      toast('Copied as base64 text. For DAWs, use Download .mid instead.', 'info');
+      return;
+    }
+  } catch (e) { console.log('Strategy 3 (writeText) failed:', e.message); }
+
+  $('copyTextarea').value = base64;
+  showModal('copyModal');
+  setTimeout(() => { const ta = $('copyTextarea'); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); }, 100);
+}
+copyBtn.addEventListener('click', () => doCopy());
+
+/* ============================================================
+   PASTE
+   ============================================================ */
+async function doPaste() {
+  try {
+    if (navigator.clipboard && navigator.clipboard.read) {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        for (const type of item.types) {
+          if (type.includes('midi') || type === 'application/octet-stream' || type === 'audio/x-midi') {
+            try {
+              const blob = await item.getType(type);
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              if (isMidi(bytes)) { loadMidiData(bytes, 'Pasted MIDI'); return; }
+            } catch (e) {}
+          }
+        }
+        if (item.types.includes('text/plain')) {
+          try {
+            const blob = await item.getType('text/plain');
+            const text = await blob.text();
+            const bytes = decodeMidiText(text);
+            if (bytes) { loadMidiData(bytes, 'Pasted MIDI'); return; }
+          } catch (e) {}
+        }
+      }
+    }
+  } catch (e) { console.log('Strategy 1 (clipboard.read) failed:', e.message); }
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        const bytes = decodeMidiText(text.trim());
+        if (bytes) { loadMidiData(bytes, 'Pasted MIDI'); return; }
+      }
+    }
+  } catch (e) { console.log('Strategy 2 (readText) failed:', e.message); }
+
+  showModal('pasteModal');
+  setTimeout(() => { try { $('pasteCatcher').focus(); } catch(e){} }, 100);
+  toast('Clipboard API restricted — press ' + modKey + '+V in the modal to paste', 'info');
+}
+pasteBtn.addEventListener('click', () => doPaste());
+
+/* ============================================================
+   GLOBAL PASTE LISTENER
+   ============================================================ */
+document.addEventListener('paste', async (e) => {
+  const tag = e.target.tagName;
+  if ((tag === 'INPUT' || tag === 'TEXTAREA') && e.target.id !== 'pasteCatcher') return;
+  const cd = e.clipboardData;
+  if (!cd) return;
+
+  const text = cd.getData('text/plain');
+  if (text) {
+    const bytes = decodeMidiText(text);
+    if (bytes) {
+      e.preventDefault();
+      loadMidiData(bytes, 'Pasted MIDI');
+      closeModal('pasteModal');
+      return;
+    }
+  }
+
+  let hasFile = false;
+  for (let i = 0; i < cd.items.length; i++) {
+    if (cd.items[i].kind === 'file') { hasFile = true; break; }
+  }
+  if (!hasFile) return;
+
+  e.preventDefault();
+
+  for (let i = 0; i < cd.items.length; i++) {
+    const item = cd.items[i];
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isMidi(bytes)) {
+        loadMidiData(bytes, file.name || 'Pasted MIDI');
+        closeModal('pasteModal');
+        return;
+      }
+    } catch (err) { console.error('File read error:', err); }
+  }
+  toast('Clipboard contains files but no MIDI data was found', 'error');
+});
+
+/* ============================================================
+   KEYBOARD SHORTCUTS
+   ============================================================ */
+document.addEventListener('keydown', (e) => {
+  const tag = e.target.tagName;
+  const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable;
+  const hasMod = e.ctrlKey || e.metaKey;
+
+  if (e.key === 'Escape') {
+    closeModal('pasteModal');
+    closeModal('copyModal');
+    return;
+  }
+
+  if (hasMod && e.key.toLowerCase() === 's' && state.rhythmifiedData) {
+    e.preventDefault();
+    downloadBtn.click();
+    return;
+  }
+
+  if (hasMod && e.key.toLowerCase() === 'c' && !isInput) {
+    const sel = window.getSelection().toString();
+    if (sel.length === 0 && state.rhythmifiedData) {
+      e.preventDefault();
+      doCopy();
+    }
+    return;
+  }
+});
+
+/* ============================================================
+   DOWNLOAD & CLEAR
+   ============================================================ */
+downloadBtn.addEventListener('click', () => {
+  if (!state.rhythmifiedData) return;
+  const blob = new Blob([state.rhythmifiedData], { type: 'audio/midi' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'rhythmified.mid';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Downloaded rhythmified.mid', 'success');
+});
+
+clearBtn.addEventListener('click', () => {
+  state.originalData = null; state.originalInfo = null; state.rhythmifiedData = null;
+  state.notes = []; state.rhythmifiedNotes = [];
+  copyBtn.disabled = true; downloadBtn.disabled = true; clearBtn.disabled = true;
+  fileInfo.classList.add('hidden');
+  resultStatus.textContent = 'Import a MIDI file to begin';
+  vizInfo.textContent = '—';
+  drawViz();
+  toast('Cleared', 'info');
+});
+
+/* ============================================================
+   DEMO MELODY
+   ============================================================ */
+function generateDemoMidi() {
+  const ppq = 480;
+  // Includes some chords (notes at same time) to test deduplication
+  const melody = [
+    {p:60, d:0.5}, {p:64, d:0.5}, {p:67, d:0.5}, {p:72, d:0.5}, // Chord 1
+    {p:76, d:0.5}, {p:72, d:0.5}, {p:67, d:0.5}, {p:64, d:0.5}, // Chord 2
+    {p:60, d:1.0}, {p:62, d:0.5}, {p:65, d:0.5},
+    {p:69, d:0.5}, {p:74, d:0.5}, {p:77, d:0.5}, {p:74, d:0.5}, // Chord 3
+    {p:69, d:0.5}, {p:65, d:0.5}, {p:62, d:1.0},
+    {p:64, d:0.25}, {p:67, d:0.25}, {p:71, d:0.25}, {p:74, d:0.25}, // Fast chord
+    {p:79, d:1.0}, {p:74, d:0.5}, {p:67, d:0.5},
+    {p:60, d:0.5}, {p:55, d:0.5}, {p:60, d:2.0}
+  ];
+  const events = [];
+  const usPerQuarter = Math.round(60000000 / 110);
+  events.push({ deltaTime: 0, type:'meta', metaType:0x51, data: new Uint8Array([(usPerQuarter>>16)&0xFF, (usPerQuarter>>8)&0xFF, usPerQuarter&0xFF]) });
+  events.push({ deltaTime: 0, type:'meta', metaType:0x58, data: new Uint8Array([4, 2, 24, 8]) });
+  events.push({ deltaTime: 0, type:'channel', status:0xC0, channel:0, data1:0, data2:null });
+  for (const n of melody) {
+    const dur = Math.round(n.d * ppq);
+    events.push({ deltaTime: 0, type:'channel', status:0x90, channel:0, data1:n.p, data2:96 });
+    events.push({ deltaTime: dur, type:'channel', status:0x80, channel:0, data1:n.p, data2:0 });
+  }
+  events.push({ deltaTime: 0, type:'meta', metaType:0x2F, data: new Uint8Array(0) });
+  return encodeMidi({ format: 0, division: ppq, tracks: [events] });
+}
+demoBtn.addEventListener('click', e => { e.stopPropagation(); const bytes = generateDemoMidi(); loadMidiData(bytes, 'demo-melody.mid'); });
+
+/* ============================================================
+   INIT
+   ============================================================ */
+buildDrumChips();
+updateNoteDisplay();
+updateShortcutLabels();
+resizeCanvas();
+const ro = new ResizeObserver(() => resizeCanvas());
+ro.observe(canvas);
+window.addEventListener('resize', resizeCanvas);
+</script>
+</body>
+</html>
